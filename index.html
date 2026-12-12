@@ -113,10 +113,8 @@
       <input type="range" id="fan" min="0" max="100" value="60">
     </div>
     <div class="ctl">
-      <div class="row">
-        <label for="uv" class="grow" style="margin:0">UV 燈</label>
-        <div class="switch"><input type="checkbox" id="uv" role="switch"><span></span></div>
-      </div>
+      <label for="uv">UV 亮度 <output id="uvOut">–</output></label>
+      <input type="range" id="uv" min="0" max="100" value="100">
     </div>
     <div class="ctl">
       <label for="bl">螢幕亮度 <output id="blOut">–</output></label>
@@ -281,12 +279,13 @@ function friendly(err) {
 // ---------- 設定 ----------
 function showSettings(fan, uv, bl) {
   $("fan").value = fan; $("fanOut").textContent = fan + "%";
-  $("uv").checked = !!uv;
+  $("uv").value = uv; $("uvOut").textContent = uv > 0 ? uv + "%" : "關";
   $("bl").value = bl; $("blOut").textContent = bl + "%";
 }
 let setTimer = null, setBusy = false, setAgain = false;
 function settingsChanged() {
   $("fanOut").textContent = $("fan").value + "%";
+  $("uvOut").textContent = +$("uv").value > 0 ? $("uv").value + "%" : "關";
   $("blOut").textContent = $("bl").value + "%";
   clearTimeout(setTimer);
   setTimer = setTimeout(pushSettings, 80);   // 滑桿拖動時不要每一格都送
@@ -298,7 +297,7 @@ async function pushSettings() {
   try {
     do {
       setAgain = false;
-      const v = Uint8Array.of(+$("fan").value, $("uv").checked ? 1 : 0, +$("bl").value);
+      const v = Uint8Array.of(+$("fan").value, +$("uv").value, +$("bl").value);
       await gatt(() => chSettings.writeValueWithResponse(v));
     } while (setAgain);
     $("setMsg").className = "msg"; $("setMsg").textContent = "已套用，盒子會記住";
@@ -465,8 +464,8 @@ function init() {
   $("zoom").addEventListener("input", e => { view.zoom = e.target.value / 100; $("zoomOut").textContent = view.zoom.toFixed(1) + "×"; drawPreview(); });
   $("btnSend").addEventListener("click", onSend);
   $("btnCancel").addEventListener("click", () => { cancelRequested = true; say("", "取消中…"); });
-  ["fan", "bl"].forEach(id => $(id).addEventListener("input", settingsChanged));
-  $("uv").addEventListener("change", settingsChanged);
+  ["fan", "uv", "bl"].forEach(id => $(id).addEventListener("input", settingsChanged));
+
 }
 init();
 
