@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#120b1f">
+<title>UV-Box 控制</title>
+<style>
+  :root {
+    --bg: #120b1f; --card: #1d1330; --line: #33244f; --text: #efe9fb; --dim: #a898c7;
+    --accent: #a56bff; --accent-2: #6d3df0; --ok: #57d9a3; --warn: #ffb454; --bad: #ff6b81;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 16px/1.5 system-ui, -apple-system, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
+    max-width: 480px; margin: 0 auto;
+  }
+  h1 { font-size: 22px; margin: 4px 0 12px; letter-spacing: .02em; }
+  h2 { font-size: 15px; margin: 0 0 12px; color: var(--dim); font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .grow { flex: 1; min-width: 0; }
+  button {
+    font: inherit; color: #fff; background: var(--accent-2); border: 0; border-radius: 12px;
+    padding: 12px 18px; min-height: 48px; font-weight: 600; cursor: pointer;
+  }
+  button.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible, input:focus-visible, label.file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+  .dot.busy { background: var(--warn); }
+  #stateText { font-weight: 600; }
+  #stateSub { color: var(--dim); font-size: 13px; }
+  .msg { margin-top: 10px; font-size: 14px; color: var(--dim); min-height: 1.5em; }
+  .msg.bad { color: var(--bad); } .msg.ok { color: var(--ok); }
+
+  .preview-wrap { display: flex; justify-content: center; margin-bottom: 12px; }
+  canvas#preview {
+    width: min(100%, 300px); aspect-ratio: 1; border-radius: 14px; background: #000;
+    border: 1px solid var(--line); touch-action: none; cursor: grab;
+  }
+  label.file {
+    display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 12px;
+    border: 1px dashed var(--accent); color: var(--accent); font-weight: 600; cursor: pointer; padding: 0 16px;
+  }
+  label.file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .hint { font-size: 13px; color: var(--dim); margin: 8px 0 0; }
+  progress { width: 100%; height: 12px; accent-color: var(--accent); margin-top: 12px; }
+
+  .ctl { padding: 10px 0; border-top: 1px solid var(--line); }
+  .ctl:first-of-type { border-top: 0; padding-top: 0; }
+  .ctl label { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
+  .ctl output { color: var(--accent); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; height: 36px; accent-color: var(--accent); margin: 0; }
+  .switch { position: relative; width: 56px; height: 32px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .switch span { position: absolute; inset: 0; border-radius: 16px; background: var(--line); transition: background .15s; pointer-events: none; }
+  .switch span::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch input:checked + span { background: var(--accent-2); }
+  .switch input:checked + span::after { transform: translateX(24px); }
+  .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  fieldset:disabled { opacity: .45; }
+  #unsupported { border-color: var(--bad); }
+  #unsupported p { margin: 0 0 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>UV-Box 控制</h1>
+
+<section class="card" id="unsupported" hidden>
+  <p><strong>這個瀏覽器不能用藍牙。</strong></p>
+  <p id="unsupportedWhy"></p>
+</section>
+
+<section class="card">
+  <div class="row">
+    <span class="dot" id="dot"></span>
+    <div class="grow">
+      <div id="stateText">尚未連線</div>
+      <div id="stateSub">按右邊的按鈕，選「UV-Box」</div>
+    </div>
+    <button id="btnConnect">連線</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>換圖片</h2>
+  <div class="preview-wrap"><canvas id="preview" width="240" height="240" aria-label="螢幕預覽，240 乘 240"></canvas></div>
+  <label class="file"><input type="file" id="file" accept="image/*">從相簿選一張圖</label>
+  <div class="ctl" id="zoomRow" hidden style="border-top:0;padding-bottom:0">
+    <label for="zoom">放大 <output id="zoomOut">1.0×</output></label>
+    <input type="range" id="zoom" min="100" max="400" value="100">
+    <p class="hint">在預覽圖上拖曳可以調整位置。預覽就是螢幕會顯示的範圍。</p>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="btnSend" class="grow" disabled>傳到盒子</button>
+    <button id="btnCancel" class="ghost" hidden>取消</button>
+  </div>
+  <progress id="prog" max="100" value="0" hidden></progress>
+  <div class="msg" id="sendMsg" role="status"></div>
+</section>
+
+<section class="card">
+  <h2>設定</h2>
+  <fieldset id="settings" disabled>
+    <div class="ctl">
+      <label for="fan">風扇轉速 <output id="fanOut">–</output></label>
+      <input type="range" id="fan" min="0" max="100" value="60">
+    </div>
+    <div class="ctl">
+      <div class="row">
+        <label for="uv" class="grow" style="margin:0">UV 燈</label>
+        <div class="switch"><input type="checkbox" id="uv" role="switch"><span></span></div>
+      </div>
+    </div>
+    <div class="ctl">
+      <label for="bl">螢幕亮度 <output id="blOut">–</output></label>
+      <input type="range" id="bl" min="0" max="100" value="80">
+    </div>
+  </fieldset>
+  <div class="msg" id="setMsg" role="status"></div>
+</section>
+
+<script>
+"use strict";
+// ---------- 協定（要和韌體 src/protocol.h 一致）----------
+const UUID = n => `b5f9000${n}-3a1c-4e7d-9f20-6d1c8a2e4b70`;
+const U_SERVICE = UUID(1), U_CONTROL = UUID(2), U_DATA = UUID(3), U_STATUS = UUID(4), U_SETTINGS = UUID(5);
+const IMG = 240, IMG_BYTES = IMG * IMG * 2;
+const CTRL_BEGIN = 1, CTRL_END = 2, CTRL_CANCEL = 3;
+const ST_RECEIVING = 1, ST_SAVING = 2, ST_DONE = 3, ST_ERROR = 4;
+const FLAG_GAP = 1;
+const WINDOW = 16384;   // 已送出但盒子還沒回報收到的上限
+const ERR_TEXT = ["", "請求格式不對", "盒子還在存上一張圖，請稍後再試", "資料沒有送齊", "檢查碼不符，資料在途中壞掉了",
+                  "盒子存檔失敗", "已取消", "傳到一半斷線", "傳到一半太久沒有資料"];
+
+// ---------- 小工具 ----------
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+// RGBA（canvas 的格式）→ RGB565，高位元組在前
+function rgbaToRgb565be(rgba) {
+  const out = new Uint8Array(rgba.length / 2);
+  for (let i = 0, o = 0; i < rgba.length; i += 4, o += 2) {
+    const c = ((rgba[i] & 0xF8) << 8) | ((rgba[i + 1] & 0xFC) << 3) | (rgba[i + 2] >> 3);
+    out[o] = c >> 8; out[o + 1] = c & 0xFF;
+  }
+  return out;
+}
+function parseStatus(dv) {
+  return { state: dv.getUint8(0), error: dv.getUint8(1), mtu: dv.getUint16(2, true),
+           rx: dv.getUint32(4, true), total: dv.getUint32(8, true), flags: dv.getUint8(12) };
+}
+
+// ---------- 藍牙 ----------
+let device = null, chControl, chData, chStatus, chSettings;
+let status = null, gapRx = null, wantConnected = false, sending = false, cancelRequested = false;
+let changeWaiters = [];
+
+// Web Bluetooth 同一時間只能做一個 GATT 動作，所以全部排隊
+let opChain = Promise.resolve();
+function gatt(fn) { const p = opChain.then(fn, fn); opChain = p.catch(() => {}); return p; }
+
+function setState(kind, text, sub) {
+  $("dot").className = "dot" + (kind === "on" ? " on" : kind === "busy" ? " busy" : "");
+  $("stateText").textContent = text;
+  $("stateSub").textContent = sub || "";
+  const on = kind === "on";
+  $("btnConnect").textContent = on || wantConnected ? "斷線" : "連線";
+  $("settings").disabled = !on;
+  refreshSendButton();
+}
+function refreshSendButton() {
+  $("btnSend").disabled = !(isConnected() && picture && !sending);
+}
+function isConnected() { return !!(device && device.gatt.connected && chControl); }
+
+function onStatus(e) {
+  status = parseStatus(e.target.value);
+  if (status.flags & FLAG_GAP) gapRx = status.rx;
+  const w = changeWaiters; changeWaiters = []; w.forEach(f => f(true));
+}
+function waitChange(ms) {  // 等下一次狀態通知；逾時回傳 false
+  return new Promise(res => {
+    const t = setTimeout(() => { changeWaiters = changeWaiters.filter(f => f !== done); res(false); }, ms);
+    const done = v => { clearTimeout(t); res(v); };
+    changeWaiters.push(done);
+  });
+}
+async function waitStatus(pred, ms) {
+  const end = Date.now() + ms;
+  while (!pred(status)) {
+    if (!isConnected()) throw new Error("連線中斷");
+    const left = end - Date.now();
+    if (left <= 0) throw new Error("盒子沒有回應");
+    await waitChange(Math.min(left, 1000));
+  }
+  return status;
+}
+async function readStatus() {
+  status = parseStatus(await gatt(() => chStatus.readValue()));
+  return status;
+}
+
+async function openGatt() {
+  setState("busy", "連線中…", device.name || "");
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(U_SERVICE);
+  [chControl, chData, chStatus, chSettings] = await Promise.all(
+    [U_CONTROL, U_DATA, U_STATUS, U_SETTINGS].map(u => svc.getCharacteristic(u)));
+  chStatus.addEventListener("characteristicvaluechanged", onStatus);
+  await chStatus.startNotifications();
+  await sleep(600);               // 等 MTU 協商完，狀態裡的 mtu 才是最後的值
+  await readStatus();
+  const s = new Uint8Array((await gatt(() => chSettings.readValue())).buffer);
+  showSettings(s[0], s[1], s[2]);
+  setState("on", "已連線", device.name || "UV-Box");
+  $("setMsg").textContent = "";
+}
+
+async function connect() {
+  wantConnected = true;
+  try {
+    if (!device) {
+      device = await navigator.bluetooth.requestDevice({ filters: [{ services: [U_SERVICE] }, { namePrefix: "UV-Box" }],
+                                                         optionalServices: [U_SERVICE] });
+      device.addEventListener("gattserverdisconnected", onDisconnected);
+    }
+    await openGatt();
+  } catch (err) {
+    wantConnected = false;
+    chControl = null;
+    if (err && err.name === "NotFoundError") setState("off", "尚未連線", "沒有選擇裝置");
+    else setState("off", "連線失敗", friendly(err));
+  }
+}
+
+function disconnect() {
+  wantConnected = false;
+  if (device && device.gatt.connected) device.gatt.disconnect();
+  else setState("off", "尚未連線", "");
+}
+
+async function onDisconnected() {
+  chControl = null;
+  const w = changeWaiters; changeWaiters = []; w.forEach(f => f(false));
+  if (!wantConnected) { setState("off", "已斷線", ""); return; }
+  // 不是自己按斷線的：自動重連幾次
+  for (let i = 1; i <= 4 && wantConnected; i++) {
+    setState("busy", "連線中斷，重新連線中…", `第 ${i} 次`);
+    await sleep(i * 800);
+    try { await openGatt(); return; } catch (_) { chControl = null; }
+  }
+  wantConnected = false;
+  setState("off", "已斷線", "盒子沒有回應，請確認有插電後再按連線");
+}
+
+function friendly(err) {
+  const m = (err && err.message) || String(err);
+  if (/User cancelled|chooser/i.test(m)) return "沒有選擇裝置";
+  if (/Bluetooth adapter not available/i.test(m)) return "手機的藍牙沒有開";
+  if (/GATT Server is disconnected|disconnected/i.test(m)) return "連線中斷";
+  return m;
+}
+
+// ---------- 設定 ----------
+function showSettings(fan, uv, bl) {
+  $("fan").value = fan; $("fanOut").textContent = fan + "%";
+  $("uv").checked = !!uv;
+  $("bl").value = bl; $("blOut").textContent = bl + "%";
+}
+let setTimer = null, setBusy = false, setAgain = false;
+function settingsChanged() {
+  $("fanOut").textContent = $("fan").value + "%";
+  $("blOut").textContent = $("bl").value + "%";
+  clearTimeout(setTimer);
+  setTimer = setTimeout(pushSettings, 80);   // 滑桿拖動時不要每一格都送
+}
+async function pushSettings() {
+  if (!isConnected()) return;
+  if (setBusy) { setAgain = true; return; }
+  setBusy = true;
+  try {
+    do {
+      setAgain = false;
+      const v = Uint8Array.of(+$("fan").value, $("uv").checked ? 1 : 0, +$("bl").value);
+      await gatt(() => chSettings.writeValueWithResponse(v));
+    } while (setAgain);
+    $("setMsg").className = "msg"; $("setMsg").textContent = "已套用，盒子會記住";
+  } catch (err) {
+    $("setMsg").className = "msg bad"; $("setMsg").textContent = "設定沒有送出：" + friendly(err);
+  } finally { setBusy = false; }
+}
+
+// ---------- 選圖與裁切 ----------
+const pv = $("preview"), pctx = pv.getContext("2d", { willReadFrequently: true });
+let picture = null;           // ImageBitmap 或 HTMLImageElement
+let view = { cx: 0, cy: 0, zoom: 1 };   // 裁切框中心（原圖座標）與放大倍率
+
+function drawPlaceholder() {
+  pctx.fillStyle = "#000"; pctx.fillRect(0, 0, IMG, IMG);
+  pctx.fillStyle = "#6f5f93"; pctx.font = "15px system-ui, sans-serif"; pctx.textAlign = "center";
+  pctx.fillText("還沒選圖", IMG / 2, IMG / 2 + 5);
+}
+function cropSize() { return Math.min(picture.width, picture.height) / view.zoom; }
+function clampView() {
+  const h = cropSize() / 2;
+  view.cx = Math.min(picture.width - h, Math.max(h, view.cx));
+  view.cy = Math.min(picture.height - h, Math.max(h, view.cy));
+}
+function drawPreview() {
+  if (!picture) { drawPlaceholder(); return; }
+  clampView();
+  const s = cropSize();
+  pctx.imageSmoothingEnabled = true; pctx.imageSmoothingQuality = "high";
+  pctx.fillStyle = "#000"; pctx.fillRect(0, 0, IMG, IMG);
+  pctx.drawImage(picture, view.cx - s / 2, view.cy - s / 2, s, s, 0, 0, IMG, IMG);
+}
+async function loadFile(file) {
+  if (!file) return;
+  try {
+    if (window.createImageBitmap) {
+      try { picture = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+      catch (_) { picture = await createImageBitmap(file); }
+    } else {
+      picture = await new Promise((res, rej) => {
+        const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file);
+      });
+    }
+  } catch (_) {
+    picture = null; drawPreview(); say("bad", "這個檔案打不開，請換一張圖"); refreshSendButton(); return;
+  }
+  view = { cx: picture.width / 2, cy: picture.height / 2, zoom: 1 };
+  $("zoom").value = 100; $("zoomOut").textContent = "1.0×"; $("zoomRow").hidden = false;
+  drawPreview(); say("", ""); refreshSendButton();
+}
+// 拖曳調整位置
+let drag = null;
+pv.addEventListener("pointerdown", e => { if (!picture || sending) return; drag = { x: e.clientX, y: e.clientY }; pv.setPointerCapture(e.pointerId); });
+pv.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const k = cropSize() / pv.getBoundingClientRect().width;
+  view.cx -= (e.clientX - drag.x) * k; view.cy -= (e.clientY - drag.y) * k;
+  drag = { x: e.clientX, y: e.clientY };
+  drawPreview();
+});
+["pointerup", "pointercancel"].forEach(t => pv.addEventListener(t, () => { drag = null; }));
+// 鍵盤也能調整位置
+pv.tabIndex = 0;
+pv.addEventListener("keydown", e => {
+  if (!picture || sending) return;
+  const d = cropSize() / 20, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
+  if (!m) return;
+  e.preventDefault(); view.cx += m[0]; view.cy += m[1]; drawPreview();
+});
+
+// ---------- 傳圖 ----------
+function say(kind, text) { $("sendMsg").className = "msg" + (kind ? " " + kind : ""); $("sendMsg").textContent = text; }
+function showProgress(done, total) { $("prog").value = Math.round(done * 100 / total); }
+
+async function sendImage(bytes) {
+  const total = bytes.length, crc = crc32(bytes);
+  const chunk = Math.max(16, Math.min(status.mtu - 3, 512) - 4);
+  const writeData = chData.writeValueWithoutResponse ? b => chData.writeValueWithoutResponse(b) : b => chData.writeValue(b);
+  gapRx = null;
+  // 清掉上一次傳輸留下的狀態，免得把舊的「失敗」當成這一次的結果
+  status = { ...status, state: 0, error: 0, rx: 0, flags: 0 };
+
+  const begin = new DataView(new ArrayBuffer(9));
+  begin.setUint8(0, CTRL_BEGIN); begin.setUint32(1, total, true); begin.setUint32(5, crc, true);
+  await gatt(() => chControl.writeValueWithResponse(begin));
+  await waitStatus(s => (s.state === ST_RECEIVING && s.rx === 0) || s.state === ST_ERROR, 5000);
+
+  let off = 0, lastSend = Date.now();
+  for (;;) {
+    if (!isConnected()) throw new Error("連線中斷");
+    if (cancelRequested) {
+      await gatt(() => chControl.writeValueWithResponse(Uint8Array.of(CTRL_CANCEL)));
+      // 等盒子確認已取消，免得這個通知晚到，被下一次傳輸當成它的結果
+      await waitStatus(x => x.state !== ST_RECEIVING, 2000).catch(() => {});
+      throw new Error("已取消");
+    }
+    const s = status;
+    if (s.state === ST_ERROR) throw new Error(ERR_TEXT[s.error] || "盒子回報錯誤 " + s.error);
+    if (gapRx !== null) { off = Math.min(off, gapRx); gapRx = null; continue; }   // 中間掉了一段：從盒子收到的位置重送
+    showProgress(Math.min(s.rx, total), total);
+
+    if (off >= total) {
+      if (s.rx >= total) break;
+      if (!(await waitChange(2000))) {        // 全部送出了卻沒收齊：問盒子收到哪裡，從那裡重送
+        await readStatus();
+        if (status.rx < total && gapRx === null) off = status.rx;
+      }
+      continue;
+    }
+    if (off - s.rx > WINDOW) {                // 送太快了，等盒子回報進度
+      if (!(await waitChange(2000))) {
+        await readStatus();
+        if (Date.now() - lastSend > 4000) { off = status.rx; lastSend = Date.now(); }
+      }
+      continue;
+    }
+    const n = Math.min(chunk, total - off);
+    const buf = new Uint8Array(4 + n);
+    new DataView(buf.buffer).setUint32(0, off, true);
+    buf.set(bytes.subarray(off, off + n), 4);
+    await gatt(() => writeData(buf));
+    off += n; lastSend = Date.now();
+  }
+  showProgress(total, total);
+  say("", "盒子正在存檔…");
+  await gatt(() => chControl.writeValueWithResponse(Uint8Array.of(CTRL_END)));
+  const s = await waitStatus(x => x.state === ST_DONE || x.state === ST_ERROR, 20000);
+  if (s.state === ST_ERROR) throw new Error(ERR_TEXT[s.error] || "盒子回報錯誤 " + s.error);
+}
+
+async function onSend() {
+  if (!picture || !isConnected() || sending) return;
+  sending = true; cancelRequested = false;
+  $("btnCancel").hidden = false; $("prog").hidden = false; $("prog").value = 0; $("file").disabled = true;
+  refreshSendButton(); say("", "傳送中…");
+  const t0 = Date.now();
+  try {
+    drawPreview();
+    const bytes = rgbaToRgb565be(pctx.getImageData(0, 0, IMG, IMG).data);
+    await sendImage(bytes);
+    say("ok", `完成，螢幕已換成新圖（${((Date.now() - t0) / 1000).toFixed(1)} 秒）`);
+  } catch (err) {
+    say("bad", `沒有換成功：${friendly(err)}。螢幕上還是原本的圖，可以再試一次。`);
+  } finally {
+    sending = false; $("btnCancel").hidden = true; $("prog").hidden = true; $("file").disabled = false;
+    refreshSendButton();
+  }
+}
+
+// ---------- 啟動 ----------
+function init() {
+  drawPlaceholder();
+  if (!navigator.bluetooth) {
+    $("unsupported").hidden = false;
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    $("unsupportedWhy").textContent = !window.isSecureContext
+      ? "網頁必須放在 https:// 的網址（或電腦上的 localhost）才能用藍牙。"
+      : ios ? "iPhone 的 Safari 和 Chrome 都不支援網頁藍牙。請到 App Store 安裝「Bluefy」，用它打開這個網頁。"
+            : "請用 Android 的 Chrome，或電腦上的 Chrome／Edge 打開這個網頁。";
+    $("btnConnect").disabled = true;
+  }
+  $("btnConnect").addEventListener("click", () => (wantConnected || isConnected()) ? disconnect() : connect());
+  $("file").addEventListener("change", e => loadFile(e.target.files[0]));
+  $("zoom").addEventListener("input", e => { view.zoom = e.target.value / 100; $("zoomOut").textContent = view.zoom.toFixed(1) + "×"; drawPreview(); });
+  $("btnSend").addEventListener("click", onSend);
+  $("btnCancel").addEventListener("click", () => { cancelRequested = true; say("", "取消中…"); });
+  ["fan", "bl"].forEach(id => $(id).addEventListener("input", settingsChanged));
+  $("uv").addEventListener("change", settingsChanged);
+}
+init();
+
+// 給測試用
+window.uvbox = { crc32, rgbaToRgb565be, parseStatus };
+</script>
+</body>
+</html>
